@@ -264,6 +264,14 @@ class BillSink(DynamicsBaseBatchSinkSingleUpsert):
                 )
             attachments_post_responses = self.dynamics_client.make_batch_request(attachments_requests)
             for attachments_post_response, attachment in zip(attachments_post_responses, new_attachments):
+                DynamicsClient.log_attachment_call(
+                    "POST",
+                    attachment.get("payload", {}).get("fileName"),
+                    request_params["url"],
+                    attachments_post_response.get("status"),
+                    attachments_post_response.get("body"),
+                    detail=f"parentId={bill_id} attachmentId={(attachments_post_response.get('body') or {}).get('id')}",
+                )
                 if attachments_post_response["status"] not in [200, 201]:
                     state["error"] = attachments_post_response.get("body", {}).get("error")
                     state["record"] = json.dumps(record, cls=HGJSONEncoder, sort_keys=True)
@@ -280,6 +288,14 @@ class BillSink(DynamicsBaseBatchSinkSingleUpsert):
                 request_params = DynamicsClient.get_entity_upsert_request_params("AttachmentsContent", company_id, url_params={"parentId": attachment_id})
                 request_params["headers"] = {"Content-Type": "application/octet-stream", "If-Match": "*"}
                 response = self.dynamics_client._make_request(request_params["url"], "PATCH", data=attachment_content, headers=request_params["headers"], should_dump_json=False)
+                DynamicsClient.log_attachment_call(
+                    "PATCH content",
+                    attachment.get("payload", {}).get("fileName"),
+                    request_params["url"],
+                    response.status_code,
+                    response.text,
+                    detail=f"size={len(attachment_content or b'')}",
+                )
                 if response.status_code not in [200, 201, 204]:
                     state["error"] = response.json().get("error") if response.text else "Unparsed error"
                     state["record"] = json.dumps(record, cls=HGJSONEncoder, sort_keys=True)
