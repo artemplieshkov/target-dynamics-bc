@@ -27,7 +27,7 @@ class DynamicsClient:
 
     RETRY_WAITS = (10, 20, 40)
     RETRYABLE_STATUSES = {429, 502, 503}
-    RETRYABLE_ERROR_MARKERS = ("deadlocked",)
+    RETRYABLE_ERROR_MARKERS = ("deadlocked", "we just updated this page")
 
     ref_request_endpoints = {
         "Companies": "companies",
@@ -139,6 +139,18 @@ class DynamicsClient:
                 f"retry {attempt + 1}/{len(waits)} in {wait}s"
             )
             time.sleep(wait)
+
+    @staticmethod
+    def log_attachment_call(step: str, file_name: Optional[str], url: str, status, body=None, detail: str = "") -> None:
+        message = f"Attachment {step}: file={file_name!r} url={url} status={status}"
+        if detail:
+            message += f" {detail}"
+        if status in (200, 201, 204):
+            LOGGER.info(message)
+            return
+        if not isinstance(body, str):
+            body = json.dumps(body, cls=HGJSONEncoder, default=str)
+        LOGGER.warning(f"{message} response={(body or '')[:1000]}")
 
     def _is_retryable_batch_part(self, part_response: dict) -> bool:
         """A $batch part BC rejected for a transient reason (throttling or a deadlock)."""
