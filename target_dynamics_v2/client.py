@@ -27,7 +27,11 @@ class DynamicsClient:
 
     RETRY_WAITS = (10, 20, 40)
     RETRYABLE_STATUSES = {429, 502, 503}
-    RETRYABLE_ERROR_MARKERS = ("deadlocked",)
+    RETRYABLE_ERROR_MARKERS = (
+        "deadlocked",
+        "we just updated this page",
+        "between initial and jit load",
+    )
 
     ref_request_endpoints = {
         "Companies": "companies",
@@ -141,7 +145,7 @@ class DynamicsClient:
             time.sleep(wait)
 
     def _is_retryable_batch_part(self, part_response: dict) -> bool:
-        """A $batch part BC rejected for a transient reason (throttling or a deadlock)."""
+        """A $batch part BC rejected for a transient reason (throttling, a deadlock or a concurrent edit)."""
         if part_response.get("status") in self.RETRYABLE_STATUSES:
             return True
         message = json.dumps(part_response.get("body", "")).lower()
