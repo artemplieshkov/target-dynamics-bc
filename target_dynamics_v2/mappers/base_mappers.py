@@ -5,6 +5,7 @@ from target_dynamics_v2.utils import ReferenceData, CompanyNotFound, InvalidDime
 import singer
 
 LOGGER = singer.get_logger("target-dynamics-v2")
+countries_by_lower_name = {name.lower(): code for name, code in countries.items()}
 
 class BaseMapper:
     """A base class responsible for mapping a record ingested in the unified schema format to a payload for NetSuite"""
@@ -114,15 +115,17 @@ class BaseMapper:
             }
 
             # Map country to its code if neccesary (2-char aliases like "UK" aren't ISO codes)
-            if found_record.get("country") and (
-                len(found_record.get("country")) != 2 or found_record.get("country") in countries
-            ):
-                if countries.get(found_record.get("country")):
-                    address_info["country"] = countries.get(found_record.get("country"))
-                else:
+            country = (found_record.get("country") or "").strip()
+            if country and (len(country) != 2 or country in countries):
+                country = countries.get(country) or countries_by_lower_name.get(country.lower())
+                if not country:
                     LOGGER.warning(f"Country {found_record.get('country')} not found in the list of supported country codes")
-                    address_info["country"] = None
-                
+
+            if country:
+                address_info["country"] = country
+            else:
+                address_info.pop("country")
+
         return address_info
 
     def _map_currency(self):
