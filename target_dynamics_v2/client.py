@@ -294,7 +294,8 @@ class DynamicsClient:
         
         for filter_field_name, filter_values in filters.items():
             if filter_values:
-                entity_filters.append([f"{filter_field_name} eq {filter_value}" for filter_value in filter_values])
+                encoded_values = [quote(str(filter_value), safe="'") for filter_value in filter_values]
+                entity_filters.append([f"{filter_field_name} eq {value}" for value in encoded_values])
 
         if not entity_filters:
             entity_filters = [[]]
