@@ -144,6 +144,18 @@ class DynamicsClient:
             )
             time.sleep(wait)
 
+    @staticmethod
+    def log_attachment_call(step: str, file_name: Optional[str], url: str, status, body=None, detail: str = "") -> None:
+        message = f"Attachment {step}: file={file_name!r} url={url} status={status}"
+        if detail:
+            message += f" {detail}"
+        if status in (200, 201, 204):
+            LOGGER.info(message)
+            return
+        if not isinstance(body, str):
+            body = json.dumps(body, cls=HGJSONEncoder, default=str)
+        LOGGER.warning(f"{message} response={(body or '')[:1000]}")
+
     def _is_retryable_batch_part(self, part_response: dict) -> bool:
         """A $batch part BC rejected for a transient reason (throttling, a deadlock or a concurrent edit)."""
         if part_response.get("status") in self.RETRYABLE_STATUSES:
@@ -282,7 +294,8 @@ class DynamicsClient:
         
         for filter_field_name, filter_values in filters.items():
             if filter_values:
-                entity_filters.append([f"{filter_field_name} eq {filter_value}" for filter_value in filter_values])
+                encoded_values = [quote(str(filter_value), safe="'") for filter_value in filter_values]
+                entity_filters.append([f"{filter_field_name} eq {value}" for value in encoded_values])
 
         if not entity_filters:
             entity_filters = [[]]
