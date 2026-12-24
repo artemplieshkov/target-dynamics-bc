@@ -59,11 +59,40 @@ class VendorSink(DynamicsBaseBatchSinkBatchUpsert):
         records = [{"payload": payload, "request_params": request_params }]
         records += default_dimensions_requests
 
+        # BC resets state when it receives postalCode, so state has to be sent again after it
+        state_to_resend = None
+        if "postalCode" in payload:
+            existing_vendor = mapped_record.existing_record or {}
+            state_to_resend = mapped_record.get_source_address().get("state") or existing_vendor.get("state")
+
         return {
             "records": records,
+            "state_to_resend": state_to_resend,
             "state_fields": {
                 "name": record.get("vendorName"),
                 "mapField": self._get_output_currency(record, payload, mapped_record.company),
                 "companyId": mapped_record.company["id"],
             },
         }
+
+    def handle_non_atomic_batch_response(self, responses: List[dict], records: List[dict], raw_records: List[dict]) -> dict:
+        self._resend_address_state(responses, records)
+        return super().handle_non_atomic_batch_response(responses, records, raw_records)
+
+    def _resend_address_state(self, responses: List[dict], records: List[dict]) -> None:
+        """Sends the address state (region) in a separate PATCH for vendors saved with a postalCode."""
+        requests_data = []
+        for response, record in zip(responses, records):
+            if record["state_to_resend"] and response["status"] in [200, 201]:
+                request_params = DynamicsClient.get_entity_upsert_request_params(
+                    self.record_type, record["state_fields"]["companyId"], response["body"]["id"]
+                )
+                requests_data.append({**request_params, "body": {"state": record["state_to_resend"]}})
+
+        # The vendors are already saved: a failure here must not lose their ids
+        try:
+            for response in self.dynamics_client.make_batch_request(requests_data):
+                if response["status"] >= 400:
+                    self.logger.error(f"Could not resend vendor state: {response.get('body')}")
+        except Exception as exc:
+            self.logger.error(f"Could not resend vendor state: {exc}")
