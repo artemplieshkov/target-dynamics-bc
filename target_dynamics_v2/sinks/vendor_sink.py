@@ -59,15 +59,18 @@ class VendorSink(DynamicsBaseBatchSinkBatchUpsert):
         records = [{"payload": payload, "request_params": request_params }]
         records += default_dimensions_requests
 
-        # BC resets state when it receives postalCode, so state has to be sent again after it
-        state_to_resend = None
-        if "postalCode" in payload:
+        # BC resets city and state when it receives postalCode or a new country, so they have to be sent again
+        address_to_resend = {}
+        if "postalCode" in payload or "country" in payload:
+            address = mapped_record.get_source_address()
             existing_vendor = mapped_record.existing_record or {}
-            state_to_resend = mapped_record.get_source_address().get("state") or existing_vendor.get("state")
+            for field in ("city", "state"):
+                if value := address.get(field) or existing_vendor.get(field):
+                    address_to_resend[field] = value
 
         return {
             "records": records,
-            "state_to_resend": state_to_resend,
+            "address_to_resend": address_to_resend,
             "state_fields": {
                 "name": record.get("vendorName"),
                 "mapField": self._get_output_currency(record, payload, mapped_record.company),
@@ -76,23 +79,23 @@ class VendorSink(DynamicsBaseBatchSinkBatchUpsert):
         }
 
     def handle_non_atomic_batch_response(self, responses: List[dict], records: List[dict], raw_records: List[dict]) -> dict:
-        self._resend_address_state(responses, records)
+        self._resend_address(responses, records)
         return super().handle_non_atomic_batch_response(responses, records, raw_records)
 
-    def _resend_address_state(self, responses: List[dict], records: List[dict]) -> None:
-        """Sends the address state (region) in a separate PATCH for vendors saved with a postalCode."""
+    def _resend_address(self, responses: List[dict], records: List[dict]) -> None:
+        """Sends city and state in a separate PATCH for vendors saved with a postalCode or country."""
         requests_data = []
         for response, record in zip(responses, records):
-            if record["state_to_resend"] and response["status"] in [200, 201]:
+            if record["address_to_resend"] and response["status"] in [200, 201]:
                 request_params = DynamicsClient.get_entity_upsert_request_params(
                     self.record_type, record["state_fields"]["companyId"], response["body"]["id"]
                 )
-                requests_data.append({**request_params, "body": {"state": record["state_to_resend"]}})
+                requests_data.append({**request_params, "body": record["address_to_resend"]})
 
         # The vendors are already saved: a failure here must not lose their ids
         try:
             for response in self.dynamics_client.make_batch_request(requests_data):
                 if response["status"] >= 400:
-                    self.logger.error(f"Could not resend vendor state: {response.get('body')}")
+                    self.logger.error(f"Could not resend vendor city/state: {response.get('body')}")
         except Exception as exc:
-            self.logger.error(f"Could not resend vendor state: {exc}")
+            self.logger.error(f"Could not resend vendor city/state: {exc}")

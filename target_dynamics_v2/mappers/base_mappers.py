@@ -126,12 +126,19 @@ class BaseMapper:
                 address_info.pop("country")
 
         # Send only filled fields that changed: a blank value clears the field in BC,
-        # and postalCode resets state even when the code is the same
+        # and postalCode resets city and state even when the code is the same
         existing_record = self.existing_record or {}
-        return {
+        changes = {
             field: value for field, value in address_info.items()
             if value and value != existing_record.get(field)
         }
+
+        # BC clears postalCode when the country changes, so it has to be sent along
+        if "country" in changes:
+            if postal_code := address_info["postalCode"] or existing_record.get("postalCode"):
+                changes["postalCode"] = postal_code
+
+        return changes
 
     def _map_currency(self):
         """Extracts currency to Dynamics format."""
