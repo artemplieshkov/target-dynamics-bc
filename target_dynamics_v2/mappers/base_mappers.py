@@ -91,20 +91,19 @@ class BaseMapper:
 
         return phone
 
+    def get_source_address(self) -> dict:
+        """Returns the shipping address of the record, or its first address."""
+        addresses = self.record.get("addresses") or []
+        return next(
+            (address for address in addresses if address.get("addressType") == "shipping"),
+            addresses[0] if addresses else {}
+        )
+
     def _map_address(self):
         """Extracts addresses to Dynamics format."""
         address_info = {}
 
-        if addresses := self.record.get("addresses", []):
-            found_record = next(
-                (address for address in addresses
-                if address.get("addressType") == "shipping"),
-                None
-            )
-
-            if not found_record:
-                found_record = addresses[0]
-
+        if found_record := self.get_source_address():
             address_info = {
                 "addressLine1": found_record.get("line1"),
                 "addressLine2": found_record.get("line2"),
@@ -126,7 +125,20 @@ class BaseMapper:
             else:
                 address_info.pop("country")
 
-        return address_info
+        # Send only filled fields that changed: a blank value clears the field in BC,
+        # and postalCode resets city and state even when the code is the same
+        existing_record = self.existing_record or {}
+        changes = {
+            field: value for field, value in address_info.items()
+            if value and value != existing_record.get(field)
+        }
+
+        # BC clears postalCode when the country changes, so it has to be sent along
+        if "country" in changes:
+            if postal_code := address_info["postalCode"] or existing_record.get("postalCode"):
+                changes["postalCode"] = postal_code
+
+        return changes
 
     def _map_currency(self):
         """Extracts currency to Dynamics format."""
